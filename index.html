@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Restaurant Management System</title>
+<style>
+  body { margin: 0; background: #0f172a; color: #e2e8f0; font-family: system-ui, sans-serif; }
+  header { padding: 12px 16px; background: #1e293b; display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+  header h1 { font-size: 1.05rem; margin: 0; }
+  header small { color: #94a3b8; }
+  button { background: #334155; color: #e2e8f0; border: 0; padding: 6px 12px; border-radius: 6px; cursor: pointer; }
+  button:hover { background: #475569; }
+  #out { font-family: "Courier New", monospace; font-size: 14px; line-height: 1.35; white-space: pre-wrap; word-break: break-word;
+         margin: 0; padding: 12px 16px; height: calc(100vh - 140px); overflow-y: auto; background: #020617; }
+  form { display: flex; gap: 8px; padding: 10px 16px; background: #1e293b; align-items: center; }
+  #label { font-family: "Courier New", monospace; font-size: 14px; color: #fbbf24; white-space: pre; max-width: 45%; overflow: hidden; text-overflow: ellipsis; }
+  #cmd { flex: 1; background: #020617; color: #e2e8f0; border: 1px solid #475569; border-radius: 6px; padding: 8px; font-family: "Courier New", monospace; font-size: 16px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Restaurant Management System <small>(C program running in your browser)</small></h1>
+  <span>
+    <button id="restart" type="button">Restart</button>
+    <button id="reset" type="button">Reset saved data</button>
+  </span>
+</header>
+<pre id="out">Loading program...
+</pre>
+<form id="form" autocomplete="off">
+  <span id="label"></span>
+  <input id="cmd" type="text" disabled autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Type here and press Enter">
+  <button type="submit">Send</button>
+</form>
+
+<script>
+  var out = document.getElementById('out');
+  var cmd = document.getElementById('cmd');
+  var label = document.getElementById('label');
+  var pending = null;
+
+  function show(text) {
+    out.textContent += text + '\n';
+    out.scrollTop = out.scrollHeight;
+  }
+
+  /* Called by the C program (utils.c) whenever it needs a line of input. */
+  window.webReadLine = function (prompt) {
+    return new Promise(function (resolve) {
+      label.textContent = prompt.replace(/^\n+/, '');
+      cmd.value = '';
+      cmd.disabled = false;
+      cmd.focus();
+      pending = function (value) {
+        show(prompt.replace(/^\n+/, '') + value);
+        label.textContent = '';
+        cmd.disabled = true;
+        resolve(value);
+      };
+    });
+  };
+
+  /* Called by the C program after every file save: keeps data in the browser. */
+  window.webSaveData = function () {
+    try {
+      if (Module.storageReady) {
+        Module.FS.syncfs(false, function (err) { if (err) { console.error(err); } });
+      }
+    } catch (e) { console.error(e); }
+  };
+
+  document.getElementById('form').addEventListener('submit', function (e) {
+    e.preventDefault();
+    if (pending) { var p = pending; pending = null; p(cmd.value); }
+  });
+  document.getElementById('restart').addEventListener('click', function () { location.reload(); });
+  document.getElementById('reset').addEventListener('click', function () {
+    if (confirm('Delete all saved menu, sales and table data in this browser?')) {
+      var req = indexedDB.deleteDatabase('/data');
+      req.onsuccess = req.onerror = req.onblocked = function () { location.reload(); };
+    }
+  });
+
+  var Module = {
+    print: show,
+    printErr: function (t) { console.warn(t); },
+    storageReady: false,
+    preRun: [function () {
+      /* Try to keep the data in the browser storage. If this is not possible,
+         the program still works (data is kept only until the page is closed). */
+      try {
+        var fs = Module.FS || (typeof FS !== 'undefined' ? FS : null);
+        var idb = Module.IDBFS || (typeof IDBFS !== 'undefined' ? IDBFS : null);
+        Module.FS = fs;
+        fs.mkdir('/data');
+        if (idb) {
+          fs.mount(idb, {}, '/data');
+          Module.addRunDependency('load-saved-data');
+          fs.syncfs(true, function (err) {
+            if (!err) { Module.storageReady = true; }
+            Module.removeRunDependency('load-saved-data');
+          });
+        }
+      } catch (e) { console.error('Storage not available:', e); }
+    }],
+    onExit: function () {
+      show('\n[Program finished. Press "Restart" to start again.]');
+      cmd.disabled = true;
+    }
+  };
+</script>
+<script src="restaurant.js"></script>
+</body>
+</html>
